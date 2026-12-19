@@ -1,29 +1,30 @@
-// TIRTA — Water-Bomber of the Volcano Lakes entry for make.fun (Node 22, standard library only).
-// Copies game/ and screenshots/ beside this file to /output (or
-// MAKEFUN_OUTPUT_DIR locally) and writes dossier.json via the vendored
-// make.fun library. The game is plain static files: game/index.html plus
-// ES modules, no library, no network, no external assets.
+// TIRTA entrypoint for make.fun (Node 22, standard library only).
+// The playable game lives in game/ as plain static files. This program
+// stages game/ and screenshots/ into the output directory and asks the
+// vendored make.fun library to describe them as dossier.json, which is
+// what the judge reads alongside the screenshots.
 //
-// Local run:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Try it locally:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const root = dirname(fileURLToPath(import.meta.url));
+const destination = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// Stage the two payload trees the dossier describes.
+mkdirSync(destination, { recursive: true });
+cpSync(join(root, 'game'), join(destination, 'game'), { recursive: true });
+const shotsSource = join(root, 'screenshots');
+if (existsSync(shotsSource)) {
+  cpSync(shotsSource, join(destination, 'screenshots'), { recursive: true });
 }
 
-// The scorer's own caps: dossier text, at most 4 screenshots of 256 KiB,
-// at most 993 files / 48 MiB under game/, paths under 1000 bytes.
-const caps: DossierCaps = {
+// Caps mirror the scorer: bounded dossier text, four screenshots of at
+// most 256 KiB each, and a generous ceiling on the game tree itself.
+const limits: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -32,13 +33,14 @@ const caps: DossierCaps = {
 };
 
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
-  console.log(`dossier.json written to ${join(out, 'dossier.json')}`);
-} catch (err) {
-  if (err instanceof DossierError) {
-    console.error(`main.ts: no dossier.json written: buildDossier refuses this entry: ${err.message}`);
+  const dossier = buildDossier(destination, limits);
+  writeFileSync(join(destination, 'dossier.json'), dossier);
+  console.log(`dossier.json written to ${join(destination, 'dossier.json')}`);
+} catch (error) {
+  if (error instanceof DossierError) {
+    console.error(`main.ts: dossier refused: ${error.message}`);
     process.exitCode = 1;
   } else {
-    throw err;
+    throw error;
   }
 }
